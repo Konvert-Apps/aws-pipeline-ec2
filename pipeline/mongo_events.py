@@ -78,7 +78,7 @@ CI_EVENTS_MONGO_SHOP_NAME_MAP = {
     "shylenew": "shyle",
     "urban_hindu": "URBAN HINDU",
     "sorrysugar": "sorrysugar",
-    "best perfumes": "BEST PERFUMES",
+    "best perfumes": "best perfumes",
     "gods": "gods"
 }
 
