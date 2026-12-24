@@ -140,6 +140,14 @@ class IterCountedPairEventsFromSqlTests(unittest.TestCase):
         events = self._run([("", "c1", base)])
         self.assertEqual(events, [])
 
+    def test_event_without_cart_token_is_still_counted_and_deduped_by_session(self):
+        base = datetime(2026, 8, 17, 10, 0, tzinfo=timezone.utc)
+        self.assertEqual(len(self._run([("s1", None, base)])), 1)
+        # same session, no token, 10 min apart -> one count; 40 min apart -> two
+        self.assertEqual(len(self._run([("s1", None, base), ("s1", None, base.replace(minute=10))])), 1)
+        self.assertEqual(len(self._run([("s1", None, base), ("s1", None, base.replace(minute=40))])), 2)
+        self.assertEqual(len(self._run([("s1", None, base), ("s2", None, base)])), 2)
+
     def test_records_hour_and_variant_ids(self):
         base = datetime(2026, 8, 17, 15, 30, tzinfo=timezone.utc)  # 21:00 IST
         events = self._run([("s1", "c1", base, "v9")])
@@ -167,6 +175,35 @@ class IterUniqueDailyPairEventsFromSqlTests(unittest.TestCase):
         ]
         events = self._run(docs)
         self.assertEqual(events, [])
+
+
+class TokenlessEventsTests(unittest.TestCase):
+    """Brands whose events carry no cart_token (Best Perfumes) are counted once per (date, session)."""
+
+    def _docs(self, *sessions):
+        return [{"session_id": s, "cart_token": None, "event_type": "checkout_initiated",
+                 "createdAt": datetime(2026, 8, 17, 10, i), "variantId": None} for i, s in enumerate(sessions)]
+
+    def test_unique_daily_counts_tokenless_session_once_even_if_repeated(self):
+        cursor = _FakeCursor([])
+        with mock.patch.object(mes, "_fetch_candidate_rows", return_value=self._docs("s1", "s1", "s2")):
+            events = mes._iter_unique_daily_pair_events_from_sql(
+                cursor, date(2026, 8, 17), date(2026, 8, 17), "checkout_initiated", IST)
+        self.assertEqual(len(events), 2)
+
+    def test_all_types_counts_tokenless_session_once(self):
+        cursor = _FakeCursor([])
+        with mock.patch.object(mes, "_fetch_candidate_rows", return_value=self._docs("s1", "s1")):
+            events = mes._iter_unique_daily_pair_events_all_types_from_sql(
+                cursor, date(2026, 8, 17), date(2026, 8, 17), IST)
+        self.assertEqual(len(events), 1)
+
+    def test_variant_counts_stay_empty_without_variant_ids(self):
+        cursor = _FakeCursor([])
+        with mock.patch.object(mes, "_fetch_candidate_rows", return_value=self._docs("s1")):
+            rows = mes._fetch_event_variant_counts_from_sql(
+                cursor, date(2026, 8, 17), date(2026, 8, 17), "checkout_initiated", "checkout_initiated_count")
+        self.assertEqual(rows, [])
 
 
 class IterUniqueDailyPairEventsAllTypesFromSqlTests(unittest.TestCase):

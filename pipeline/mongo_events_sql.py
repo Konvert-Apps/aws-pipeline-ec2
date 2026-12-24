@@ -274,6 +274,10 @@ def _extract_cart_token(doc: Dict[str, Any]) -> Optional[str]:
     return cart_token or None
 
 
+# Events without a cart_token (e.g. Best Perfumes) are still counted: their dedup key is just (date, session_id).
+NO_CART_TOKEN = ""
+
+
 def _iter_counted_pair_events_from_sql(
     cursor,
     start_date: date,
@@ -299,8 +303,8 @@ def _iter_counted_pair_events_from_sql(
     last_counted_at_by_pair: Dict[Tuple[date, str, str], datetime] = {}
     for doc in rows:
         session_id = _extract_session_id(doc)
-        cart_token = _extract_cart_token(doc)
-        if not session_id or not cart_token:
+        cart_token = _extract_cart_token(doc) or NO_CART_TOKEN
+        if not session_id:
             continue
 
         created_at = doc["createdAt"]
@@ -345,8 +349,8 @@ def _iter_unique_daily_pair_events_from_sql(
     pair_events: Dict[Tuple[date, str, str], Optional[Dict[str, Any]]] = {}
     for doc in _fetch_candidate_rows(cursor, start_date, end_date, tz, event_type=event_type, stream=True):
         session_id = _extract_session_id(doc)
-        cart_token = _extract_cart_token(doc)
-        if not session_id or not cart_token:
+        cart_token = _extract_cart_token(doc) or NO_CART_TOKEN
+        if not session_id:
             continue
 
         created_at = doc["createdAt"].replace(tzinfo=timezone.utc)
@@ -356,7 +360,10 @@ def _iter_unique_daily_pair_events_from_sql(
 
         pair_key = (local_date, session_id, cart_token)
         if pair_key in pair_events:
-            pair_events[pair_key] = None
+            # A repeated real (session, cart) pair is dropped as before. Without a cart_token the pair is only
+            # (date, session), so a repeat keeps the first event instead of dropping the whole session.
+            if cart_token != NO_CART_TOKEN:
+                pair_events[pair_key] = None
         else:
             pair_events[pair_key] = {"date": local_date, "variant_ids": _normalize_variant_ids(doc.get("variantId"))}
 
@@ -379,9 +386,9 @@ def _iter_unique_daily_pair_events_all_types_from_sql(
     pair_events: Dict[Tuple[date, str, str, str], Optional[Dict[str, Any]]] = {}
     for doc in _fetch_candidate_rows(cursor, start_date, end_date, tz, event_type=None, stream=True):
         session_id = _extract_session_id(doc)
-        cart_token = _extract_cart_token(doc)
+        cart_token = _extract_cart_token(doc) or NO_CART_TOKEN
         event_column = _sanitize_event_type_column(doc.get("event_type"))
-        if not session_id or not cart_token or not event_column:
+        if not session_id or not event_column:
             continue
 
         created_at = doc["createdAt"].replace(tzinfo=timezone.utc)
@@ -391,7 +398,8 @@ def _iter_unique_daily_pair_events_all_types_from_sql(
 
         pair_key = (local_date, session_id, cart_token, event_column)
         if pair_key in pair_events:
-            pair_events[pair_key] = None
+            if cart_token != NO_CART_TOKEN:
+                pair_events[pair_key] = None
         else:
             pair_events[pair_key] = {
                 "date": local_date,
