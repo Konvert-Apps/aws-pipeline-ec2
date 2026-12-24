@@ -50,6 +50,28 @@ class _DummyCursor:
         return list(self.fetch_rows)
 
 
+class BrandShopNameMappingTests(unittest.TestCase):
+    """The brand's display name / key is normalised (letters+digits only) before the lookup, so every map key must be
+    in that normalised form; the VALUE is the exact Mongo shop_name."""
+
+    def test_every_key_is_in_normalised_form(self):
+        for key in list(mongo_events.CI_EVENTS_BRANDS) + list(mongo_events.CI_EVENTS_MONGO_SHOP_NAME_MAP):
+            self.assertEqual(key, mongo_events._normalize_brand_token(key), key)
+
+    def test_best_perfumes_resolves_from_db_name_and_key_variants(self):
+        for name, key in [("BEST PERFUMES", None), ("BEST PERFUMES", "best perfumes"), (None, "BEST_PERFUMES")]:
+            self.assertTrue(mongo_events.is_ci_events_brand(name, key), (name, key))
+            self.assertEqual(mongo_events.get_ci_events_mongo_shop_name(name, key), "best perfumes")
+
+    def test_urban_hindu_resolves(self):
+        self.assertTrue(mongo_events.is_ci_events_brand("URBAN HINDU"))
+        self.assertEqual(mongo_events.get_ci_events_mongo_shop_name("URBAN HINDU"), "URBAN HINDU")
+
+    def test_every_ci_brand_has_a_shop_name(self):
+        for key in mongo_events.CI_EVENTS_BRANDS:
+            self.assertIn(key, mongo_events.CI_EVENTS_MONGO_SHOP_NAME_MAP)
+
+
 class SanitizeEventTypeColumnTests(unittest.TestCase):
     def test_normalizes_common_cases(self):
         self.assertEqual(

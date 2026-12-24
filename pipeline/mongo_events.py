@@ -46,6 +46,8 @@ def _normalize_brand_token(value: Optional[str]) -> str:
 # only rows the rollups read.
 ROLLUP_EVENT_TYPES = ("checkout_initiated", "buy_now")
 
+# Keys are matched against _normalize_brand_token() output (lowercase, letters/digits only), so
+# "BEST PERFUMES" / "best_perfumes" -> "bestperfumes". The map VALUES are the exact Mongo shop_name.
 CI_EVENTS_BRANDS = {
     "ajmal",
     "tmc",
@@ -58,9 +60,9 @@ CI_EVENTS_BRANDS = {
     "ajmaluk",
     "ajmalus",
     "ajmalbh",
-    "urban_hindu",
+    "urbanhindu",
     "sorrysugar",
-    "best perfumes",
+    "bestperfumes",
     "gods",
 }
 
@@ -76,9 +78,9 @@ CI_EVENTS_MONGO_SHOP_NAME_MAP = {
     "vama": "vama",
     "3tenx": "3tenx",
     "shylenew": "shyle",
-    "urban_hindu": "URBAN HINDU",
+    "urbanhindu": "URBAN HINDU",
     "sorrysugar": "sorrysugar",
-    "best perfumes": "best perfumes",
+    "bestperfumes": "best perfumes",
     "gods": "gods"
 }
 
