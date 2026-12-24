@@ -88,6 +88,7 @@ from pipeline.summary_incremental import (
     push_web_vitals_metrics_to_qstash,
 )
 from pipeline.web_vitals import sync_web_vitals_summary
+from pipeline import shopify_auth
 from pipeline.shopify_auth import ShopifyFetchError
 from pipeline.shopifyql_sessions import (
     update_daily_city_sessions_summary_from_shopifyql,
@@ -1367,6 +1368,14 @@ def _execute_pipeline_run(target_indices: List[int], run_id: Optional[str] = Non
             logger.warning("No active brands match the current filters. Nothing to do.")
             return
 
+        # First thing in every cycle: bring each brand's Shopify token up to date (the token service refreshes an
+        # expiring token at its 55th minute), so no brand finds an expired token when its turn comes. A failed
+        # brand keeps going with the token it has; the 401 path is still the fallback.
+        stage = "token refresh"
+        token_failures = shopify_auth.sync_all(target_indices)
+        logger.info(f"SHOPIFY_TOKEN_SYNC brands={len(target_indices)} failed={sorted(token_failures)}")
+        stage = "run"
+
         # Also runs in backfill mode: a brand reactivated after a long time
         # can still have old table layouts, and the backfill's first write
         # would otherwise fail with "Unknown column". The checks are
@@ -1486,6 +1495,23 @@ def _execute_pipeline_run(target_indices: List[int], run_id: Optional[str] = Non
                 )
             except Exception as e:
                 logger.error(f"❌ Failed to send FAILED webhook: {e}")
+
+
+def refresh_all_brand_tokens() -> None:
+    """Hourly job (:35): force-refresh every active brand's Shopify token, independent of any brand's run. A brand
+    that is mid-run is not skipped or waited for: whichever comes first (this job or the brand's own run) refreshes
+    the token, the per-shop lock serialises them, and a token refreshed in the last few minutes is not rotated again.
+    Failures are only logged (the cycle-start sync and the 401 path are the fallbacks). Never raises."""
+    try:
+        targets = list(active_brand_indices)
+        skip_s = float(os.environ.get("SHOPIFY_TOKEN_CRON_SKIP_RECENT_S", "1800") or 1800)
+        result = shopify_auth.renew_all(targets, skip_s)
+        logger.info(
+            f"SHOPIFY_TOKEN_CRON brands={len(targets)} refreshed={sorted(result['refreshed'])} "
+            f"skipped={sorted(result['skipped'])} failed={sorted(result['failed'])}"
+        )
+    except Exception as e:
+        logger.error(f"SHOPIFY_TOKEN_CRON failed: {type(e).__name__}: {e}")
 
 
 def _run_brand_group(brand_indices: List[int]):

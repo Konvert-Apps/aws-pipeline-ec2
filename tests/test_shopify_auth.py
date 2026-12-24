@@ -90,6 +90,137 @@ class SendTests(Base):
         self.assertEqual(service.call_count, 0)
 
 
+class SyncTests(Base):
+    def test_sync_asks_without_a_stale_token_and_caches_a_new_token(self):
+        service = self.token_service(response(200, {"access_token": "A2"}))
+        self.assertEqual(shopify_auth.sync_token("acme", "A1"), "A2")
+        self.assertEqual(service.call_args.kwargs["json"], {"brand_id": 7})
+        self.assertEqual(service.call_args.kwargs["headers"], {"x-token-service-key": "key"})
+        self.assertEqual(shopify_auth.current_token("acme", "A1"), "A2")
+
+    def test_sync_with_the_same_token_changes_nothing(self):
+        self.token_service(response(200, {"access_token": "A1"}))
+        self.assertEqual(shopify_auth.sync_token("acme", "A1"), "A1")
+
+    def test_sync_without_service_or_registration_makes_no_call(self):
+        service = self.token_service()
+        with mock.patch.dict("os.environ", {"SHOPIFY_TOKEN_SERVICE_URL": ""}):
+            self.assertEqual(shopify_auth.sync_token("acme", "A1"), "A1")
+        self.assertEqual(shopify_auth.sync_token("unknown-shop", "Z"), "Z")
+        self.assertEqual(service.call_count, 0)
+
+    def test_sync_failure_raises_without_leaking_a_token(self):
+        self.token_service(response(409, {"error": "REFRESH_TOKEN_EXPIRED_REAUTH_REQUIRED"}))
+        with self.assertRaises(shopify_auth.ShopifyAuthError) as ctx:
+            shopify_auth.sync_token("acme", "SECRET-A1")
+        self.assertNotIn("SECRET-A1", str(ctx.exception))
+
+    def test_sync_all_updates_env_and_one_failure_does_not_stop_the_next(self):
+        shopify_auth.register("beta", 8)
+        env = {"SHOP_NAME_7": "acme", "ACCESS_TOKEN_7": "A1", "SHOP_NAME_8": "beta", "ACCESS_TOKEN_8": "B1"}
+        with mock.patch.dict("os.environ", env):
+            self.token_service(response(503, {"error": "ACCESS_TOKEN_REFRESH_FAILED"}), response(200, {"access_token": "B2"}))
+            failures = shopify_auth.sync_all([7, 8])
+            import os
+            self.assertEqual(sorted(failures), [7])
+            self.assertEqual(os.environ["ACCESS_TOKEN_7"], "A1")
+            self.assertEqual(os.environ["ACCESS_TOKEN_8"], "B2")
+
+
+class RenewTests(Base):
+    def test_renew_forces_with_the_token_in_use_and_caches_the_new_one(self):
+        service = self.token_service(response(200, {"access_token": "A2"}))
+        self.assertEqual(shopify_auth.renew("acme", "A1"), "A2")
+        self.assertEqual(service.call_args.kwargs["json"], {"brand_id": 7, "stale_token": "A1"})
+        self.assertEqual(shopify_auth.current_token("acme", "A1"), "A2")
+        self.assertIn("acme", shopify_auth._refreshed_at)
+
+    def test_renew_with_the_same_token_back_is_a_permanent_token_not_an_error(self):
+        self.token_service(response(200, {"access_token": "A1"}))
+        self.assertEqual(shopify_auth.renew("acme", "A1"), "A1")
+        self.assertNotIn("acme", shopify_auth._refreshed_at)
+
+    def test_renew_without_service_or_registration_makes_no_call(self):
+        service = self.token_service()
+        self.assertEqual(shopify_auth.renew("unknown-shop", "Z"), "Z")
+        with mock.patch.dict("os.environ", {"SHOPIFY_TOKEN_SERVICE_KEY": ""}):
+            self.assertEqual(shopify_auth.renew("acme", "A1"), "A1")
+        self.assertEqual(service.call_count, 0)
+
+    def test_renew_all_skips_recently_refreshed_and_continues_past_a_failure(self):
+        for shop, bid in (("beta", 8), ("gamma", 9)):
+            shopify_auth.register(shop, bid)
+        env = {"SHOP_NAME_7": "acme", "ACCESS_TOKEN_7": "A1", "SHOP_NAME_8": "beta", "ACCESS_TOKEN_8": "B1",
+               "SHOP_NAME_9": "gamma", "ACCESS_TOKEN_9": "G1"}
+        with mock.patch.dict("os.environ", env):
+            shopify_auth._refreshed_at["acme"] = shopify_auth.time.monotonic()  # just refreshed by its own run
+            service = self.token_service(response(503, {"error": "ACCESS_TOKEN_REFRESH_FAILED"}),
+                                         response(200, {"access_token": "G2"}))
+            result = shopify_auth.renew_all([7, 8, 9], skip_if_younger_than_s=1800)
+            import os
+            self.assertEqual(result["skipped"], [7])
+            self.assertEqual(sorted(result["failed"]), [8])
+            self.assertEqual(result["refreshed"], [9])
+            self.assertEqual(os.environ["ACCESS_TOKEN_9"], "G2")
+            self.assertEqual(os.environ["ACCESS_TOKEN_7"], "A1")
+            self.assertEqual(service.call_count, 2)
+
+    def test_a_token_refreshed_by_the_cycle_start_sync_is_not_rotated_again_by_the_job(self):
+        self.token_service(response(200, {"access_token": "A2"}))
+        with mock.patch.dict("os.environ", {"SHOP_NAME_7": "acme", "ACCESS_TOKEN_7": "A1"}):
+            shopify_auth.sync_all([7])
+            service = self.token_service()
+            result = shopify_auth.renew_all([7], 1800)
+        self.assertEqual((result["skipped"], service.call_count), ([7], 0))
+
+
+class TokenCronTests(unittest.TestCase):
+    def test_job_targets_every_active_brand_and_never_raises(self):
+        o = orchestration
+        with mock.patch.object(o, "active_brand_indices", [1, 2, 3]), \
+             mock.patch.object(o.shopify_auth, "renew_all",
+                               return_value={"refreshed": [1], "skipped": [2], "failed": {3: "x"}}) as renew_all:
+            o.refresh_all_brand_tokens()
+            self.assertEqual(renew_all.call_args.args[0], [1, 2, 3])
+        with mock.patch.object(o.shopify_auth, "renew_all", side_effect=RuntimeError("boom")):
+            o.refresh_all_brand_tokens()  # must not raise into the scheduler
+
+    def test_job_is_registered_hourly_at_minute_35_unless_self_run_is_off(self):
+        import aws_background as ab
+        sched = mock.Mock()
+        self.assertTrue(ab.register_token_refresh_job(sched, True))
+        args, kwargs = sched.add_job.call_args
+        self.assertIs(args[0], ab.refresh_all_brand_tokens)
+        self.assertEqual(args[1], "cron")
+        self.assertEqual((kwargs["minute"], kwargs["second"], kwargs["id"]), (35, 0, "shopify_token_refresh"))
+        self.assertEqual((kwargs["coalesce"], kwargs["max_instances"]), (True, 1))
+        off = mock.Mock()
+        self.assertFalse(ab.register_token_refresh_job(off, False))
+        off.add_job.assert_not_called()
+
+    def test_minute_can_be_configured_and_a_bad_value_falls_back(self):
+        import aws_background as ab
+        for value, expected in (("20", 20), ("99", 35), ("x", 35)):
+            sched = mock.Mock()
+            with mock.patch.dict("os.environ", {"SHOPIFY_TOKEN_CRON_MINUTE": value}):
+                ab.register_token_refresh_job(sched, True)
+            self.assertEqual(sched.add_job.call_args.kwargs["minute"], expected)
+
+
+class CycleStartTests(unittest.TestCase):
+    def test_tokens_are_synced_before_preflight_and_brands_and_failures_do_not_block(self):
+        order = []
+        o = orchestration
+        with mock.patch.object(o.shopify_auth, "sync_all", side_effect=lambda idx: order.append("sync") or {1: "boom"}), \
+             mock.patch.object(o, "run_brand_preflight_schema_migrations", side_effect=lambda i: order.append("preflight")), \
+             mock.patch.object(o, "_run_brands", side_effect=lambda *a, **k: order.append("brands") or []), \
+             mock.patch.object(o, "trigger_cache_pipeline"), mock.patch.object(o, "trigger_utm_pipeline"), \
+             mock.patch.object(o, "log_pipeline_run_metrics_async"), \
+             mock.patch.object(o.aws_background, "BACKFILL_MODE", False):  # a local .env may switch backfill on
+            o._execute_pipeline_run([1])
+        self.assertEqual(order, ["sync", "preflight", "brands"])
+
+
 class FailureIsNotDataTests(Base):
     def ql_session(self, *responses):
         session = mock.MagicMock()

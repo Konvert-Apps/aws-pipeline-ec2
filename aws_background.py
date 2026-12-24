@@ -398,6 +398,7 @@ from pipeline.orchestration import (
     _resolve_brand_cron_map,
     _group_brands_by_cron,
     _run_brand_group,
+    refresh_all_brand_tokens,
     _execute_pipeline_run,
     manual_trigger,
     health_check,
@@ -1368,6 +1369,38 @@ def register_pipeline_schedule(sched, self_run: bool, backfill_mode: bool, brand
     return "regular" if brand_cron_groups else "manual"
 
 
+TOKEN_REFRESH_JOB_ID = "shopify_token_refresh"
+
+
+def register_token_refresh_job(sched, self_run: bool) -> bool:
+    """Hourly job (minute SHOPIFY_TOKEN_CRON_MINUTE, default 35) that refreshes every active brand's Shopify token,
+    whatever the brands' own schedules or runs are doing. Registered whenever the pipeline runs on its own (regular
+    and backfill modes alike: a backfill run has no per-brand time cap, so tokens must keep renewing); not for
+    SELF_RUN=false, where every run starts with its own token sync. Separate from register_pipeline_schedule so the
+    run schedule stays exactly as it was. Returns whether it was registered."""
+    if not self_run:
+        return False
+    try:
+        minute = int(os.environ.get("SHOPIFY_TOKEN_CRON_MINUTE", "35"))
+        if not 0 <= minute <= 59:
+            raise ValueError(minute)
+    except ValueError:
+        logger.warning("Invalid SHOPIFY_TOKEN_CRON_MINUTE; using 35")
+        minute = 35
+    sched.add_job(
+        refresh_all_brand_tokens,
+        "cron",
+        minute=minute,
+        second=0,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=120,
+        replace_existing=True,
+        id=TOKEN_REFRESH_JOB_ID,
+    )
+    return True
+
+
 def unscheduled_brand_indices(brands_cron_map: dict) -> List[int]:
     """Active brands without an effective cron schedule."""
     return sorted(i for i in active_brand_indices if i not in brands_cron_map)
@@ -1385,6 +1418,9 @@ if __name__ == "__main__":
     # SELF_RUN=false: no automatic jobs at all - manual /trigger schedules its own one-off job per call
     # (see pipeline/orchestration.py's manual_trigger). BACKFILL_MODE=true: one immediate run, no recurring ticks.
     schedule_mode = register_pipeline_schedule(scheduler, SELF_RUN, BACKFILL_MODE, brand_cron_groups)
+    if register_token_refresh_job(scheduler, SELF_RUN):
+        logger.info("   - Shopify token refresh: every hour at minute "
+                    f"{os.environ.get('SHOPIFY_TOKEN_CRON_MINUTE', '35')} (all active brands)")
 
     scheduler.start()
 
