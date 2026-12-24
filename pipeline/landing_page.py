@@ -144,7 +144,7 @@ def build_landing_page_sql(hourly: bool, sessions_table_exists: bool, placeholde
             LEFT JOIN PathType pt ON pt.path = h.path
             GROUP BY odate{hour_cols}, lp_type, opath
         ),
-        Keys AS (
+        PageKeys AS (
             SELECT odate AS date{hour_cols}, lp_type AS landing_page_type, opath AS path FROM Ord
             UNION
             SELECT date{hour_cols}, landing_page_type, path FROM Sess
@@ -165,7 +165,7 @@ def build_landing_page_sql(hourly: bool, sessions_table_exists: bool, placeholde
                CASE WHEN COALESCE(o.orders, 0) > 0 THEN o.gross / o.orders ELSE 0 END,
                CASE WHEN COALESCE(s.sessions, 0) > 0 THEN COALESCE(o.orders, 0) / s.sessions ELSE 0 END,
                CASE WHEN COALESCE(s.sessions, 0) > 0 THEN COALESCE(s.atc, 0) / s.sessions ELSE 0 END
-        FROM Keys k
+        FROM PageKeys k
         LEFT JOIN Ord o ON o.odate = k.date {hour_join_o}AND o.lp_type = k.landing_page_type AND o.opath = k.path
         LEFT JOIN Sess s ON s.date = k.date {hour_join_s}AND s.landing_page_type = k.landing_page_type AND s.path = k.path
     """
