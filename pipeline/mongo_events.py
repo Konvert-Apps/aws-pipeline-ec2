@@ -79,7 +79,7 @@ CI_EVENTS_MONGO_SHOP_NAME_MAP = {
     "urban_hindu": "URBAN HINDU",
     "sorrysugar": "sorrysugar",
     "best perfumes": "BEST PERFUMES",
-    "gods": "GODS"
+    "gods": "gods"
 }
 
 
