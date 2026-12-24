@@ -60,7 +60,7 @@ CI_EVENTS_BRANDS = {
     "ajmalbh",
     "urban_hindu",
     "sorrysugar",
-    "bestperfumes",
+    "best perfumes",
     "gods",
 }
 
@@ -78,7 +78,7 @@ CI_EVENTS_MONGO_SHOP_NAME_MAP = {
     "shylenew": "shyle",
     "urban_hindu": "URBAN HINDU",
     "sorrysugar": "sorrysugar",
-    "bestperfumes": "BEST PERFUMES",
+    "best perfumes": "BEST PERFUMES",
     "gods": "GODS"
 }
 
