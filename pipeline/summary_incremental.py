@@ -25,6 +25,10 @@ from pipeline.payment_mode import (
     payment_predicates,
     sum_amount,
 )
+from pipeline.landing_page import (
+    update_landing_page_daily_incremental,
+    update_landing_page_hourly_incremental,
+)
 from pipeline.notifications import get_qstash_client, ALERTS_WEBHOOK_URL
 from pipeline.shopify_orders import (
     _dates_in_clause,
@@ -1829,6 +1833,8 @@ def execute_summary_queries_incremental(
         run_summary("hourly_citywise_summary", lambda c, conn: update_hourly_citywise_summary_incremental(c, conn, brand_name, dates_set))
         run_summary("dashboard_discount_daily", lambda c, conn: update_dashboard_discount_daily_incremental(c, conn, brand_name, dates_set))
         run_summary("dashboard_discount_hourly", lambda c, conn: update_dashboard_discount_hourly_incremental(c, conn, brand_name, dates_set))
+        run_summary("landing_page_daily", lambda c, conn: update_landing_page_daily_incremental(c, conn, brand_name, dates_set))
+        run_summary("landing_page_hourly", lambda c, conn: update_landing_page_hourly_incremental(c, conn, brand_name, dates_set))
         run_summary("dashboard_discount_payment_daily", lambda c, conn: update_dashboard_discount_payment_daily_incremental(c, conn, brand_name, dates_set))
         run_summary("dashboard_discount_payment_hourly", lambda c, conn: update_dashboard_discount_payment_hourly_incremental(c, conn, brand_name, dates_set))
         run_summary("overall_summary", lambda c, conn: update_overall_summary_incremental(brand_index, c, conn, brand_key, brand_name, dates_set))

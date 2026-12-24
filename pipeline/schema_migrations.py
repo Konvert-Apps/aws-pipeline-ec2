@@ -832,6 +832,60 @@ def _create_summary_tables(cursor, connection):
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """)
 
+        # Landing-page trend tables (orders + sessions + returns per landing page type/path).
+        # Column names sessions / sessions_with_cart_additions / total_orders / net_revenue match
+        # mv_product_type_funnel_daily so the dashboard's aggregate queries read them unchanged.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS landing_page_daily (
+                date DATE NOT NULL,
+                landing_page_type VARCHAR(100) NOT NULL DEFAULT 'Other',
+                landing_page_path VARCHAR(500) NOT NULL,
+                sessions INT NOT NULL DEFAULT 0,
+                sessions_with_cart_additions INT NOT NULL DEFAULT 0,
+                total_orders INT NOT NULL DEFAULT 0,
+                gross_revenue DECIMAL(14,2) NOT NULL DEFAULT 0,
+                net_revenue DECIMAL(14,2) NOT NULL DEFAULT 0,
+                cancelled_orders INT NOT NULL DEFAULT 0,
+                refunded_orders INT NOT NULL DEFAULT 0,
+                rto_orders INT NOT NULL DEFAULT 0,
+                cancelled_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+                refunded_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+                aov DECIMAL(12,2) NOT NULL DEFAULT 0,
+                conversion_rate DECIMAL(8,4) NOT NULL DEFAULT 0,
+                atc_rate DECIMAL(8,4) NOT NULL DEFAULT 0,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (date, landing_page_type, landing_page_path(191)),
+                KEY idx_type_date (landing_page_type, date),
+                KEY idx_path_date (landing_page_path(191), date)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS landing_page_hourly (
+                date DATE NOT NULL,
+                hour TINYINT UNSIGNED NOT NULL,
+                landing_page_type VARCHAR(100) NOT NULL DEFAULT 'Other',
+                landing_page_path VARCHAR(500) NOT NULL,
+                sessions INT NOT NULL DEFAULT 0,
+                sessions_with_cart_additions INT NOT NULL DEFAULT 0,
+                total_orders INT NOT NULL DEFAULT 0,
+                gross_revenue DECIMAL(14,2) NOT NULL DEFAULT 0,
+                net_revenue DECIMAL(14,2) NOT NULL DEFAULT 0,
+                cancelled_orders INT NOT NULL DEFAULT 0,
+                refunded_orders INT NOT NULL DEFAULT 0,
+                rto_orders INT NOT NULL DEFAULT 0,
+                cancelled_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+                refunded_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+                aov DECIMAL(12,2) NOT NULL DEFAULT 0,
+                conversion_rate DECIMAL(8,4) NOT NULL DEFAULT 0,
+                atc_rate DECIMAL(8,4) NOT NULL DEFAULT 0,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (date, hour, landing_page_type, landing_page_path(191)),
+                KEY idx_type_date_hour (landing_page_type, date, hour),
+                KEY idx_path_date_hour (landing_page_path(191), date, hour)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """)
+
         # Older overall_summary tables may lack these columns; add only what is missing.
         _ensure_overall_summary_columns(cursor)
 
