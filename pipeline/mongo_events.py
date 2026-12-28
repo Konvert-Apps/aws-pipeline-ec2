@@ -64,6 +64,7 @@ CI_EVENTS_BRANDS = {
     "sorrysugar",
     "bestperfumes",
     "gods",
+    "fifthsense",
 }
 
 CI_EVENTS_MONGO_SHOP_NAME_MAP = {
@@ -81,7 +82,8 @@ CI_EVENTS_MONGO_SHOP_NAME_MAP = {
     "urbanhindu": "URBAN HINDU",
     "sorrysugar": "sorrysugar",
     "bestperfumes": "best perfumes",
-    "gods": "gods"
+    "gods": "gods",
+    "fifthsense": "fifth sense",
 }
 
 
