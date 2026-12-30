@@ -83,7 +83,7 @@ CI_EVENTS_MONGO_SHOP_NAME_MAP = {
     "sorrysugar": "sorrysugar",
     "bestperfumes": "best perfumes",
     "gods": "gods",
-    "fifthsense": "fifth sense",
+    "fifthsense": "fifthsense",
 }
 
 
